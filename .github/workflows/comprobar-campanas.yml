@@ -1,0 +1,48 @@
+name: Comprobar campañas
+
+# Cada pull request pasa por aquí. Si cambia alguna campaña, `toque sms check` valida la
+# plantilla contra el CSV y calcula el coste; no envía nada ni gasta créditos. Si no cambia
+# ninguna, termina bien: así el check se puede exigir en un ruleset sin bloquear los demás
+# pull requests.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comprobar-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  comprobar:
+    name: Comprobar las campañas que cambian
+    # En el repositorio plantilla no hay campañas reales ni API key: allí no se ejecuta.
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: El repositorio tiene que ser privado
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "::error::Este repositorio es público y sus CSV llevan teléfonos de personas. Hazlo privado en Settings > General > Danger Zone antes de seguir."
+          exit 1
+
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Instalar el CLI de toque
+        env:
+          TOQUE_CLI_URL: ${{ vars.TOQUE_CLI_URL }}
+        run: .github/scripts/instalar-toque.sh
+
+      - name: Comprobar las campañas
+        env:
+          TOQUE_API_KEY: ${{ secrets.TOQUE_API_KEY }}
+          TOQUE_SIN_VISTA_PREVIA: ${{ vars.TOQUE_SIN_VISTA_PREVIA }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CABEZA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/comprobar-cambios.sh "$BASE" "$CABEZA"

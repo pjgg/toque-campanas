@@ -1,0 +1,1 @@
+Hola {{.Nombre}}, tu pedido {{.Pedido}} ya está listo. Te esperamos en {{.Tienda}}.

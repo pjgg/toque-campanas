@@ -1,0 +1,73 @@
+name: Lanzar campaña
+
+# El envío real. Solo se lanza a mano, desde la pestaña Actions, eligiendo la campaña.
+# Antes de enviar exige que el pull request de la campaña lo haya aprobado otra persona,
+# vuelve a comprobarla y deja una etiqueta para que no salga dos veces.
+
+on:
+  workflow_dispatch:
+    inputs:
+      campana:
+        description: "Carpeta de la campaña dentro de campanas/ (por ejemplo: rebajas-enero)"
+        required: true
+        type: string
+      confirmacion:
+        description: "Escribe otra vez el nombre de la carpeta para confirmar el envío"
+        required: true
+        type: string
+      reenviar:
+        description: "Enviar aunque esta campaña ya se haya lanzado antes"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # para dejar la etiqueta enviada/<campaña>/<fecha>
+  pull-requests: read # para leer quién aprobó el pull request de la campaña
+
+concurrency:
+  group: lanzar-${{ inputs.campana }}
+  cancel-in-progress: false
+
+jobs:
+  lanzar:
+    name: Lanzar ${{ inputs.campana }}
+    # En el repositorio plantilla no hay campañas reales ni API key: allí no se ejecuta.
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: El repositorio tiene que ser privado
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "::error::Este repositorio es público y sus CSV llevan teléfonos de personas. Hazlo privado en Settings > General > Danger Zone antes de enviar nada."
+          exit 1
+
+      - name: Solo se lanza desde la rama principal
+        if: ${{ github.ref_name != github.event.repository.default_branch }}
+        env:
+          RAMA_PRINCIPAL: ${{ github.event.repository.default_branch }}
+        run: |
+          echo "::error::Las campañas se lanzan desde la rama $RAMA_PRINCIPAL, con el pull request ya mergeado."
+          exit 1
+
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Instalar el CLI de toque
+        env:
+          TOQUE_CLI_URL: ${{ vars.TOQUE_CLI_URL }}
+        run: .github/scripts/instalar-toque.sh
+
+      - name: Lanzar la campaña
+        env:
+          TOQUE_API_KEY: ${{ secrets.TOQUE_API_KEY }}
+          TOQUE_SIN_VISTA_PREVIA: ${{ vars.TOQUE_SIN_VISTA_PREVIA }}
+          TOQUE_EXIGIR_APROBACION: ${{ vars.TOQUE_EXIGIR_APROBACION }}
+          GH_TOKEN: ${{ github.token }}
+          CAMPANA: ${{ inputs.campana }}
+          CONFIRMACION: ${{ inputs.confirmacion }}
+          REENVIAR: ${{ inputs.reenviar }}
+        run: .github/scripts/lanzar-campana.sh
